@@ -1,43 +1,84 @@
-"""Rescue steps for an oversalted soup."""
+"""Rescue plan emitter for the oversalted vegetable soup contest.
 
-import os
+The entry is deliberately practical: remove and reserve some broth,
+dilute with measured hot liquid, add unsalted bulk, then rebalance.
+"""
 
-SOUP_STEPS = [
-    "1. Stop seasoning. Ladle out 1-2 cups of salty broth; freeze it for a future unsalted pot.",
-    "2. Replace it with the same amount of unsalted water or stock. Simmer 5 minutes, then taste.",
-    "3. Stir in 1 cup unsalted cooked rice, beans, pasta, or diced potato. Simmer 10 minutes.",
-    "4. Add 1-2 teaspoons lemon juice or vinegar, plus 1 teaspoon sugar only if it tastes sharp. Wait 2 minutes; taste again.",
-    "5. Still salty? Dilute with another 1/2 cup water, or serve over unsalted rice or bread.",
-    "Why it works: dilution and unsalted bulk lower the salt in each bite; acid brightens flavor but does not remove salt.",
-]
-
-ENTRY = "\n".join(SOUP_STEPS)
+from pathlib import Path
 
 
-def taste_check(text: str) -> str:
-    words = text.split()
-    if len(words) > 110:
-        raise ValueError("soup rescue exceeds 110 words")
-    if "Why it works:" not in text.splitlines()[-1]:
-        raise ValueError("last line must explain why it works")
-    numbered = [line for line in text.splitlines() if line[:2] in {"1.", "2.", "3.", "4.", "5."}]
-    if len(numbered) != 5:
-        raise ValueError("soup rescue needs five numbered steps")
-    if "http" in text.lower():
-        raise ValueError("soup rescue must not contain links")
-    return text
+BROTH_JAR_LINES = (
+    "1. Ladle 2 cups salty broth into a jar; freeze later as seasoning stock, so nothing is wasted.",
+    "2. Add 2 cups hot unsalted water or low-salt stock to the pot; stir, simmer 2 minutes, taste.",
+    "3. Stir in 1 cup cooked unsalted rice or pasta and 1 cup frozen peas or corn; simmer 5 minutes.",
+    "4. Add 1 tablespoon olive oil or butter, 1 teaspoon sugar, and 2 teaspoons lemon juice; taste again.",
+    "5. If still sharp, repeat step 2 with 1 cup water; serve in smaller bowls with unsalted bread.",
+)
+
+WHY_IT_WORKS = (
+    "Why: dilution and unsalted bulk cut salt per spoon; "
+    "fat, sugar, and acid rebalance flavor."
+)
 
 
-def serve_soup_entry() -> None:
-    final = taste_check(ENTRY)
+def assemble_soup_rescue():
+    """Join the numbered rescue steps with the closing explanation."""
+    return "\n".join((*BROTH_JAR_LINES, WHY_IT_WORKS)) + "\n"
+
+
+def audit_entry(entry_text):
+    """Check the contest constraints before anything is written."""
+    words = entry_text.split()
+    if len(words) > 120:
+        raise ValueError(f"entry is {len(words)} words; limit is 120")
+
+    lines = [line for line in entry_text.strip().splitlines() if line.strip()]
+    if len(lines) != 6:
+        raise ValueError("expected five numbered steps plus one why line")
+    for expected_number, line in enumerate(lines[:5], start=1):
+        if not line.startswith(f"{expected_number}. "):
+            raise ValueError(f"step {expected_number} is not numbered correctly")
+    if not lines[-1].startswith("Why: "):
+        raise ValueError("final line must explain why the fix works")
+
+    lowered = entry_text.lower()
+    for forbidden in ("http://", "https://", "www."):
+        if forbidden in lowered:
+            raise ValueError(f"links are not allowed: {forbidden}")
+
+    # Guard: every step must carry a concrete amount, and at least two
+    # steps must carry a time, so the plan stays followable under stress.
+    for step_line in lines[:5]:
+        if not any(ch.isdigit() for ch in step_line):
+            raise ValueError(f"step lacks a concrete amount: {step_line}")
+    timed_steps = [line for line in lines[:5] if "minute" in line]
+    if len(timed_steps) < 2:
+        raise ValueError("at least two steps must state a time in minutes")
+    if "potato" in lowered:
+        raise ValueError("avoid the potato-absorbs-salt myth")
+    return len(words)
+
+
+def choose_output_path():
+    """Prefer the contest output folder, with a local fallback."""
+    contest_dir = Path("/output")
     try:
-        os.makedirs("/output", exist_ok=True)
-        with open("/output/entry.txt", "w", encoding="utf-8") as pot:
-            pot.write(final)
+        contest_dir.mkdir(parents=True, exist_ok=True)
+        probe = contest_dir / ".soup_rescue_probe"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink()
+        return contest_dir / "entry.txt"
     except OSError:
-        with open("./entry.txt", "w", encoding="utf-8") as pot:
-            pot.write(final)
+        return Path("entry.txt")
+
+
+def main():
+    entry = assemble_soup_rescue()
+    word_total = audit_entry(entry)
+    destination = choose_output_path()
+    destination.write_text(entry, encoding="utf-8")
+    print(f"wrote {destination} ({word_total} words)")
 
 
 if __name__ == "__main__":
-    serve_soup_entry()
+    main()
